@@ -1,0 +1,75 @@
+name: Publish Komga master container
+on:
+  push:
+    branches: [publish/komga-master-5214e1d3]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.repository == 'Irodzuita/komga'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: 5214e1d329192ad3f571659040e4db0cf579cba0
+      IMAGE: ghcr.io/irodzuita/komga
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5214e1d329192ad3f571659040e4db0cf579cba0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Build and verify source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          ./gradlew :komga:prepareThymeLeaf :komga:bootJar :komga:test --tests '*PrivateTasteControllerTest' --console=plain
+          python3 -B komga-taste-tools/test_export_taste.py
+          mkdir -p "$RUNNER_TEMP/komga-image/assembly"
+          cp komga/build/libs/komga-1.24.4.jar "$RUNNER_TEMP/komga-image/assembly/"
+          sed 's/{{distributionArtifactFile}}/komga-1.24.4.jar/g' komga/docker/Dockerfile.tpl > "$RUNNER_TEMP/komga-image/Dockerfile"
+      - name: Build and smoke test amd64 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --load \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            -t "$IMAGE:master-${SOURCE_SHA:0:8}" "$RUNNER_TEMP/komga-image"
+          label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:master-${SOURCE_SHA:0:8}")
+          test "$label" = "$SOURCE_SHA"
+          docker run -d --rm --name komga-candidate -p 127.0.0.1::25600 \
+            --tmpfs /config --tmpfs /tmp -e JAVA_TOOL_OPTIONS='-Xmx1024m -XX:ActiveProcessorCount=2' \
+            "$IMAGE:master-${SOURCE_SHA:0:8}"
+          trap 'docker logs --tail 60 komga-candidate || true; docker stop komga-candidate || true' EXIT
+          endpoint=$(docker port komga-candidate 25600/tcp)
+          for i in $(seq 1 110); do
+            if curl --silent --fail --max-time 3 "http://$endpoint/api/v1/claim" -o "$RUNNER_TEMP/claim.json"; then break; fi
+            sleep 1
+          done
+          python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["isClaimed"] is False' "$RUNNER_TEMP/claim.json"
+          curl --fail --silent "http://$endpoint/" -o "$RUNNER_TEMP/index.html"
+          grep -q 'js/' "$RUNNER_TEMP/index.html"
+          code=$(curl --silent -o /dev/null -w '%{http_code}' "http://$endpoint/api/v1/taste/recommendations")
+          test "$code" = 401
+          docker stop komga-candidate
+          trap - EXIT
+      - name: Publish verified container
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          sha_tag="$IMAGE:master-${SOURCE_SHA:0:8}"
+          docker push "$sha_tag"
+          docker tag "$sha_tag" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

@@ -150,6 +150,8 @@
               </v-col>
             </v-row>
 
+            <book-taste-hint :book-id="book.id"/>
+
             <v-row class="text-body-2">
               <v-col class="py-1 pe-0" cols="auto" v-if="series.metadata && series.metadata.ageRating">
                 <v-chip label small link
@@ -556,6 +558,7 @@
 </template>
 
 <script lang="ts">
+import BookTasteHint from '@/components/BookTasteHint.vue'
 import ItemCard from '@/components/ItemCard.vue'
 import ToolbarSticky from '@/components/bars/ToolbarSticky.vue'
 import {groupAuthorsByRole} from '@/functions/authors'
@@ -617,7 +620,7 @@ const tags = require('language-tags')
 
 export default Vue.extend({
   name: 'BrowseOneshot',
-  components: {
+  components: {BookTasteHint,
     OneshotActionsMenu,
     CollectionsExpansionPanels,
     ReadMore, ToolbarSticky, ItemCard, ReadListsExpansionPanels, VueHorizontal, RtlIcon,

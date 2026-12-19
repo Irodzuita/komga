@@ -149,6 +149,8 @@
               </v-col>
             </v-row>
 
+            <book-taste-hint :book-id="book.id"/>
+
             <v-row class="text-caption" align="center">
               <v-col cols="auto" v-if="book.media.status === MediaStatus.UNKNOWN">
                 {{ book.metadata.number }} · {{ $t('book_card.unknown') }}
@@ -470,6 +472,7 @@
 </template>
 
 <script lang="ts">
+import BookTasteHint from '@/components/BookTasteHint.vue'
 import BookActionsMenu from '@/components/menus/BookActionsMenu.vue'
 import ItemCard from '@/components/ItemCard.vue'
 import ToolbarSticky from '@/components/bars/ToolbarSticky.vue'
@@ -505,7 +508,7 @@ import {BookSearch, SearchConditionCharacter, SearchConditionSeriesId, SearchCon
 
 export default Vue.extend({
   name: 'BrowseBook',
-  components: {ReadMore, ToolbarSticky, ItemCard, BookActionsMenu, ReadListsExpansionPanels, VueHorizontal, RtlIcon},
+  components: {BookTasteHint,ReadMore, ToolbarSticky, ItemCard, BookActionsMenu, ReadListsExpansionPanels, VueHorizontal, RtlIcon},
   data: () => {
     return {
       MediaStatus,

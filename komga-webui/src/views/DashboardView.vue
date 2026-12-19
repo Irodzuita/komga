@@ -47,12 +47,33 @@
     />
 
     <v-container fluid>
-      <empty-state v-if="allEmpty && !loading"
+      <empty-state v-if="allEmpty && !loading && !tasteVisible && !tasteLoading"
                    :title="$t('common.nothing_to_show')"
                    icon="mdi-help-circle"
                    icon-color="secondary"
       >
       </empty-state>
+
+      <section v-if="tasteVisible" class="mb-4" aria-labelledby="taste-recommendations-title">
+        <div class="d-flex align-center justify-space-between mb-2">
+          <h2 id="taste-recommendations-title" class="title">Recommended for you</h2>
+          <v-btn text small :aria-expanded="String(tasteExpanded)" @click="tasteExpanded = !tasteExpanded">
+            {{ tasteExpanded ? 'Show shelf' : 'View all' }}
+          </v-btn>
+        </div>
+        <horizontal-scroller v-if="!tasteExpanded" :tick="0">
+          <template v-slot:content>
+            <item-browser :items="tasteBooks.slice(0, 12)" :item-context="[ItemContext.SHOW_SERIES]"
+                          nowrap :fixed-item-width="fixedCardWidth"/>
+          </template>
+        </horizontal-scroller>
+        <template v-else>
+          <item-browser :items="tasteBooks" :item-context="[ItemContext.SHOW_SERIES]"/>
+          <div class="d-flex justify-center mt-2" v-if="!tasteLast">
+            <v-btn text :loading="tasteLoading" @click="loadTastePage(tastePage + 1)">Load more</v-btn>
+          </div>
+        </template>
+      </section>
 
       <template v-for="(section, i) in sections">
         <horizontal-scroller
@@ -190,6 +211,13 @@ export default Vue.extend({
   },
   data: () => {
     return {
+      tasteBooks: [] as BookDto[],
+      tasteExpanded: false,
+      tasteLoading: false,
+      tasteLast: true,
+      tastePage: 0,
+      tasteOwner: '',
+      tasteRequest: 0,
       ItemContext,
       SectionType,
       loading: false,
@@ -218,6 +246,7 @@ export default Vue.extend({
     this.$eventHub.$on(READPROGRESS_SERIES_DELETED, this.readProgressSeriesChanged)
   },
   beforeDestroy() {
+    this.tasteRequest++
     this.$eventHub.$off(SERIES_ADDED, this.seriesChanged)
     this.$eventHub.$off(SERIES_CHANGED, this.seriesChanged)
     this.$eventHub.$off(SERIES_DELETED, this.seriesChanged)
@@ -244,6 +273,19 @@ export default Vue.extend({
     },
   },
   watch: {
+    tasteUser: {
+      immediate: true,
+      handler() {
+        this.tasteRequest++
+        this.tasteBooks = []
+        this.tasteOwner = ''
+        this.tasteExpanded = false
+        this.tasteLoading = false
+        this.tastePage = 0
+        this.tasteLast = true
+        if (this.tasteUser) this.loadTastePage(0)
+      },
+    },
     libraryIds() {
       this.setupLoaders(this.libraryId)
       this.loadAll()
@@ -261,6 +303,12 @@ export default Vue.extend({
     },
   },
   computed: {
+    tasteUser(): string {
+      return !this.individualLibrary ? this.$store.state.komgaUsers.me.id || '' : ''
+    },
+    tasteVisible(): boolean {
+      return !!this.tasteUser && this.tasteOwner === this.tasteUser && this.tasteBooks.length > 0
+    },
     settingsKey(): string {
       return `${CLIENT_SETTING.WEBUI_RECOMMENDED}.${this.libraryId}`.toLowerCase()
     },
@@ -320,6 +368,28 @@ export default Vue.extend({
     },
   },
   methods: {
+    async loadTastePage(page: number) {
+      if (this.tasteLoading || !this.tasteUser) return
+      const request = ++this.tasteRequest
+      const user = this.tasteUser
+      this.tasteLoading = true
+      try {
+        const {data} = await this.$http.get<Page<BookDto>>('/api/v1/taste/recommendations', {params: {page, size: 24}})
+        if (request === this.tasteRequest && user === this.tasteUser) {
+          this.tasteBooks = page === 0 ? data.content : this.tasteBooks.concat(data.content)
+          this.tasteOwner = user
+          this.tastePage = page
+          this.tasteLast = data.last
+        }
+      } catch (_) {
+        if (request === this.tasteRequest) {
+          this.tasteBooks = []
+          this.tasteOwner = ''
+        }
+      } finally {
+        if (request === this.tasteRequest) this.tasteLoading = false
+      }
+    },
     async resetDefaultView() {
       await this.$komgaSettings.deleteClientSettingUser([this.settingsKey])
       await this.$store.dispatch('getClientSettingsUser')

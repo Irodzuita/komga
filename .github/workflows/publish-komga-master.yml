@@ -46,12 +46,13 @@ jobs:
             -t "$IMAGE:master-${SOURCE_SHA:0:8}" "$RUNNER_TEMP/komga-image"
           label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:master-${SOURCE_SHA:0:8}")
           test "$label" = "$SOURCE_SHA"
-          docker run -d --rm --name komga-candidate -p 127.0.0.1::25600 \
-            --tmpfs /config --tmpfs /tmp -e JAVA_TOOL_OPTIONS='-Xmx1024m -XX:ActiveProcessorCount=2' \
+          docker run -d --name komga-candidate -p 127.0.0.1::25600 \
+            -e JAVA_TOOL_OPTIONS='-Xmx1024m -XX:ActiveProcessorCount=2' \
             "$IMAGE:master-${SOURCE_SHA:0:8}"
-          trap 'docker logs --tail 60 komga-candidate || true; docker stop komga-candidate || true' EXIT
+          trap 'docker logs --tail 60 komga-candidate || true; docker rm -fv komga-candidate || true' EXIT
           endpoint=$(docker port komga-candidate 25600/tcp)
-          for i in $(seq 1 110); do
+          for i in $(seq 1 100); do
+            test "$(docker inspect --format '{{.State.Running}}' komga-candidate)" = true
             if curl --silent --fail --max-time 3 "http://$endpoint/api/v1/claim" -o "$RUNNER_TEMP/claim.json"; then break; fi
             sleep 1
           done
@@ -60,7 +61,7 @@ jobs:
           grep -q 'js/' "$RUNNER_TEMP/index.html"
           code=$(curl --silent -o /dev/null -w '%{http_code}' "http://$endpoint/api/v1/taste/recommendations")
           test "$code" = 401
-          docker stop komga-candidate
+          docker rm -fv komga-candidate
           trap - EXIT
       - name: Publish verified container
         env:
